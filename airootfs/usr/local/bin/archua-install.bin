@@ -1,0 +1,167 @@
+#!/usr/bin/env bash
+set -euo pipefail
+exec > >(tee -a /var/log/archua-install.log) 2>&1
+[[ $EUID -ne 0 ]] && { echo "Run as root."; exit 1; }
+[[ ! -d /sys/firmware/efi ]] && { echo "UEFI mode required."; exit 1; }
+
+clear; echo "=== ArchUA Offline System Installer ==="
+lsblk -d -p -n -o NAME,SIZE,MODEL | grep -vE "loop|rom|airootfs"
+read -rp "Target disk (e.g. /dev/nvme0n1 or /dev/sda): " DISK
+[[ ! -b "$DISK" ]] && { echo "Device not found."; exit 1; }
+
+echo "1) Auto wipe & format (512M EFI + Root)  2) Manual cfdisk"
+read -rp "Choice [1]: " PART_MODE
+if [[ "${PART_MODE:-1}" == "1" ]]; then
+    read -rp "ERASE ALL DATA ON $DISK? Type YES: " CONFIRM
+    [[ "$CONFIRM" != "YES" ]] && exit 1
+    echo "Filesystem: 1) Btrfs  2) ext4"; read -rp "Choice [1]: " FS_C
+    FS_TYPE="btrfs"; [[ "${FS_C:-1}" == "2" ]] && FS_TYPE="ext4"
+    wipefs -af "$DISK"; parted -s "$DISK" mklabel gpt
+    parted -s "$DISK" mkpart ESP fat32 1MiB 513MiB; parted -s "$DISK" set 1 esp on
+    parted -s "$DISK" mkpart primary 514MiB 100%; partprobe "$DISK"; sleep 2
+    if [[ "$DISK" == *"nvme"* || "$DISK" == *"mmcblk"* ]]; then
+        EFI_PART="${DISK}p1"; ROOT_PART="${DISK}p2"
+    else
+    EFI_PART="${DISK}1"; ROOT_PART="${DISK}2"
+    fi
+    mkfs.fat -F32 "$EFI_PART"
+    if [[ "$FS_TYPE" == "btrfs" ]]; then
+        mkfs.btrfs -f "$ROOT_PART"; mount "$ROOT_PART" /mnt
+        for sv in @ @home @log @pkg; do btrfs subvolume create "/mnt/$sv"; done
+        umount /mnt
+        if [ "$(blkid -s TYPE -o value "$ROOT_PART" 2>/dev/null)" = "btrfs" ]; then
+          mount -o noatime,compress=zstd,subvol=@ "$ROOT_PART" /mnt
+        else
+          mount -o noatime "$ROOT_PART" /mnt
+        fi
+        mkdir -p /mnt/{boot,home,var/log,var/cache/pacman/pkg}
+        [ "$(blkid -s TYPE -o value "$ROOT_PART" 2>/dev/null)" = "btrfs" ] && mount -o noatime,compress=zstd,subvol=@home "$ROOT_PART" /mnt/home
+        [ "$(blkid -s TYPE -o value "$ROOT_PART" 2>/dev/null)" = "btrfs" ] && mount -o noatime,compress=zstd,subvol=@log "$ROOT_PART" /mnt/var/log
+        [ "$(blkid -s TYPE -o value "$ROOT_PART" 2>/dev/null)" = "btrfs" ] && mount -o noatime,compress=zstd,subvol=@pkg "$ROOT_PART" /mnt/var/cache/pacman/pkg
+    else
+        mkfs.ext4 -F "$ROOT_PART"; mount "$ROOT_PART" /mnt; mkdir -p /mnt/boot
+    fi
+    mount "$EFI_PART" /mnt/boot
+else
+    LC_ALL=C.UTF-8 NCURSES_NO_UTF8_ACS=1 cfdisk "$DISK"; lsblk -p -n -o NAME,SIZE,FSTYPE "$DISK"
+    read -rp "EFI partition: " EFI_PART; read -rp "Root partition: " ROOT_PART
+    read -rp "Format EFI as FAT32? [y/N]: " FE; [[ "${FE,,}" == "y" ]] && mkfs.fat -F32 "$EFI_PART"
+    echo "Format Root: 1) Btrfs  2) ext4  3) Keep"; read -rp "Choice [1]: " MF
+    case "${MF:-1}" in 1) mkfs.btrfs -f "$ROOT_PART";; 2) mkfs.ext4 -F "$ROOT_PART";; esac
+    mount "$ROOT_PART" /mnt; mkdir -p /mnt/boot; mount "$EFI_PART" /mnt/boot
+fi
+
+read -rp "Hostname [archua]: " HOSTNAME; HOSTNAME="${HOSTNAME:-archua}"
+read -rp "Timezone [Europe/Kyiv]: " TIMEZONE; TIMEZONE="${TIMEZONE:-Europe/Kyiv}"
+
+echo "Copying built-in ArchUA system (${ARCHUA_DE:-kde}) to $DISK..."
+rsync -aAXv --info=progress2 \
+    --exclude={"/dev/*","/proc/*","/sys/*","/tmp/*","/run/*","/mnt/*","/media/*","/lost+found","/var/log/archua-install.log"} \
+    / /mnt/
+
+# Копируем ядро и initramfs с загрузочного носителя в /boot
+cp -f /run/archiso/bootmnt/arch/boot/x86_64/vmlinuz-linux /mnt/boot/vmlinuz-linux
+cp -f /run/archiso/bootmnt/arch/boot/*-ucode.img /mnt/boot/ 2>/dev/null || true
+
+# Убираем Live-настройки из установленной системы и включаем графический вход SDDM
+rm -rf /mnt/etc/systemd/system/getty@tty1.service.d/autologin.conf
+rm -f /mnt/etc/systemd/system/ldconfig.service /mnt/etc/systemd/system/display-manager.service /mnt/etc/motd
+rm -f /mnt/usr/local/bin/archua-install /mnt/usr/local/bin/archua-install.bin
+rm -f /mnt/etc/systemd/system/cloud-init.target.wants/* /mnt/etc/systemd/system/multi-user.target.wants/pacman-init.service 2>/dev/null || true
+
+genfstab -U /mnt > /mnt/etc/fstab
+
+cat << CHROOT_EOF > /mnt/root/setup_target.sh
+#!/usr/bin/env bash
+set -euo pipefail
+ln -sf "/usr/share/zoneinfo/$TIMEZONE" /etc/localtime; hwclock --systohc
+sed -i 's/^#en_US.UTF-8/en_US.UTF-8/; s/^#uk_UA.UTF-8/uk_UA.UTF-8/; s/^#ru_RU.UTF-8/ru_RU.UTF-8/' /etc/locale.gen
+locale-gen; echo "LANG=en_US.UTF-8" > /etc/locale.conf; echo "$HOSTNAME" > /etc/hostname
+
+if [ -f /tmp/archua-de ]; then . /tmp/archua-de; fi
+ARCHUA_DE="$(printf '%s' "${ARCHUA_DE:-kde}" | tr '[:upper:]' '[:lower:]')"
+case "$ARCHUA_DE" in
+  hyprland|hyperland|hypr)
+    ARCHUA_DE="hyprland"; ARCHUA_DM="sddm"
+    rm -f /usr/share/wayland-sessions/gnome*.desktop /usr/share/wayland-sessions/plasma*.desktop /usr/share/wayland-sessions/hyprland-uwsm.desktop /usr/share/xsessions/gnome*.desktop /usr/share/xsessions/plasma*.desktop
+    rm -f /etc/sddm.conf /etc/sddm.conf.d/*.conf /var/lib/sddm/state.conf
+    mkdir -p /etc/sddm.conf.d /var/lib/sddm
+    printf "[Users]\nRememberLastSession=false\n\n[Theme]\nCurrent=archua-hyprland\n" > /etc/sddm.conf.d/10-archua.conf
+    printf "[Last]\nSession=/usr/share/wayland-sessions/hyprland.desktop\n" > /var/lib/sddm/state.conf
+    chown -R sddm:sddm /var/lib/sddm 2>/dev/null || true
+    systemctl disable gdm 2>/dev/null || true
+    systemctl enable --force sddm
+    ;;
+  gnome)
+    ARCHUA_DE="gnome"; ARCHUA_DM="gdm"
+    rm -f /usr/share/wayland-sessions/plasma*.desktop /usr/share/wayland-sessions/hyprland*.desktop /usr/share/xsessions/plasma*.desktop
+    rm -f /etc/sddm.conf /etc/sddm.conf.d/*.conf /var/lib/sddm/state.conf
+    systemctl disable sddm 2>/dev/null || true
+    systemctl enable --force gdm
+    ;;
+  *)
+    ARCHUA_DE="kde"; ARCHUA_DM="sddm"
+    rm -f /usr/share/wayland-sessions/gnome*.desktop /usr/share/wayland-sessions/hyprland*.desktop /usr/share/xsessions/gnome*.desktop
+    rm -f /etc/sddm.conf /etc/sddm.conf.d/*.conf /var/lib/sddm/state.conf
+    mkdir -p /etc/sddm.conf.d /var/lib/sddm
+    printf "[Users]\nRememberLastSession=false\n\n[Theme]\nCurrent=breeze\n" > /etc/sddm.conf.d/10-archua.conf
+    printf "[Last]\nSession=/usr/share/wayland-sessions/plasma.desktop\n" > /var/lib/sddm/state.conf
+    chown -R sddm:sddm /var/lib/sddm 2>/dev/null || true
+    systemctl disable gdm 2>/dev/null || true
+    systemctl enable --force sddm
+    ;;
+esac
+systemctl enable --force NetworkManager
+echo ">>> ArchUA DE=${ARCHUA_DE} DM=${ARCHUA_DM}"
+ls -la /usr/share/wayland-sessions/
+systemctl set-default graphical.target
+rm -f /etc/mkinitcpio.conf.d/archiso.conf
+cat << 'EOF' > /etc/mkinitcpio.conf
+MODULES=(btrfs)
+BINARIES=()
+FILES=()
+HOOKS=(base udev plymouth autodetect microcode modconf kms keyboard keymap consolefont block filesystems fsck)
+EOF
+mountpoint -q /boot || { echo "ERROR: /boot is not mounted"; exit 1; }
+if [ -f /etc/mkinitcpio.d/linux.preset ]; then
+  mkinitcpio -P
+else
+  mkinitcpio -k "$(ls /usr/lib/modules | head -n1)" -c /etc/mkinitcpio.conf -g /boot/initramfs-linux.img
+fi
+test -f /boot/initramfs-linux.img || { echo "ERROR: /boot/initramfs-linux.img missing"; exit 1; }
+bootctl --path=/boot install || bootctl --path=/boot --no-variables install
+mkdir -p /boot/EFI/BOOT
+if [ -f /boot/EFI/systemd/systemd-bootx64.efi ]; then
+  cp -f /boot/EFI/systemd/systemd-bootx64.efi /boot/EFI/BOOT/BOOTX64.EFI
+elif [ -f /usr/lib/systemd/boot/efi/systemd-bootx64.efi ]; then
+  cp -f /usr/lib/systemd/boot/efi/systemd-bootx64.efi /boot/EFI/BOOT/BOOTX64.EFI
+fi
+test -f /boot/EFI/BOOT/BOOTX64.EFI
+
+ROOT_UUID=$(d=$(findmnt -no SOURCE / 2>/dev/null | sed "s/\[.*//"); [ -n "$d" ] && blkid -s UUID -o value "$d" || true)
+SUBVOL_OPT=""; [[ "\$(findmnt -no FSTYPE /)" == "btrfs" ]] && SUBVOL_OPT="rootflags=subvol=@"
+UCODE_LINE=""
+[[ -f /boot/amd-ucode.img ]] && UCODE_LINE="initrd /amd-ucode.img"
+[[ -f /boot/intel-ucode.img ]] && UCODE_LINE="initrd /intel-ucode.img"
+
+printf 'default archua.conf\ntimeout 3\neditor no\n' > /boot/loader/loader.conf
+cat << ENTRY_EOF > /boot/loader/entries/archua.conf
+title   ArchUA
+linux   /vmlinuz-linux
+${UCODE_LINE}
+initrd  /initramfs-linux.img
+options root=UUID=\$ROOT_UUID ${SUBVOL_OPT} rw quiet splash
+ENTRY_EOF
+CHROOT_EOF
+
+chmod +x /mnt/root/setup_target.sh
+mkdir -p /mnt/tmp && cp -f /run/archua-de /mnt/tmp/archua-de 2>/dev/null || true
+arch-chroot /mnt /root/setup_target.sh && rm -f /mnt/root/setup_target.sh
+
+echo "Create your user account:"
+mkdir -p /mnt/tmp && cp -f /run/archua-de /mnt/tmp/archua-de 2>/dev/null || true
+arch-chroot /mnt /usr/local/bin/Adduser
+
+umount -R /mnt
+echo "=== ArchUA installation complete! Reboot to enter ${ARCHUA_DE:-kde}. ==="
+

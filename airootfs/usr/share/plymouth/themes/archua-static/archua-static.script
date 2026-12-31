@@ -1,0 +1,29 @@
+Window.SetBackgroundTopColor(1.0, 1.0, 1.0);
+Window.SetBackgroundBottomColor(1.0, 1.0, 1.0);
+
+raw = Image("splash.png");
+rw = raw.GetWidth();
+rh = raw.GetHeight();
+
+sw = Window.GetWidth();
+sh = Window.GetHeight();
+scale = Math.Min(sw / rw, sh / rh);
+if (scale > 1.0) scale = 1.0;
+
+img = raw.Scale(rw * scale, rh * scale);
+spr = Sprite(img);
+spr.SetPosition((sw - img.GetWidth()) / 2, (sh - img.GetHeight()) / 2, 10);
+
+fun refresh_callback () {
+  w = Window.GetWidth();
+  h = Window.GetHeight();
+  if (w != sw || h != sh) {
+    sw = w; sh = h;
+    s = Math.Min(sw / rw, sh / rh);
+    if (s > 1.0) s = 1.0;
+    img = raw.Scale(rw * s, rh * s);
+    spr.SetImage(img);
+    spr.SetPosition((sw - img.GetWidth()) / 2, (sh - img.GetHeight()) / 2, 10);
+  }
+}
+Plymouth.SetRefreshFunction(refresh_callback);

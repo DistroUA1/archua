@@ -1,0 +1,10 @@
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Package
+Target = plasma-desktop
+
+[Action]
+Description = Applying ArchUA default KDE panel layout...
+When = PostTransaction
+Exec = /usr/bin/cp -rf /usr/share/plasma/layout-templates/org.archua.desktop.defaultPanel/. /usr/share/plasma/layout-templates/org.kde.plasma.desktop.defaultPanel/

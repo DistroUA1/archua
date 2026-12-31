@@ -1,0 +1,12 @@
+[Unit]
+Description=Initialize Pacman Keyring for ArchUA Live
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/bash -c 'pacman-key --init && pacman-key --populate archlinux'
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,27 @@
+# archua-prescaled: статичный экран, БЕЗ Image.Scale(): логотип выбирается из готовых PNG по ширине экрана.
+Window.SetBackgroundTopColor(0.0667, 0.0745, 0.0902);
+Window.SetBackgroundBottomColor(0.0667, 0.0745, 0.0902);
+
+sw = Window.GetWidth();
+sh = Window.GetHeight();
+
+if (sw >= 3200) {
+    logo_name = "logo-1306.png";
+} else if (sw >= 2240) {
+    logo_name = "logo-870.png";
+} else if (sw >= 1760) {
+    logo_name = "logo-654.png";
+} else if (sw >= 1440) {
+    logo_name = "logo-544.png";
+} else if (sw >= 1150) {
+    logo_name = "logo-436.png";
+} else {
+    logo_name = "logo-348.png";
+}
+
+logo_img = Image(logo_name);
+lw = logo_img.GetWidth();
+lh = logo_img.GetHeight();
+
+logo_sprite = Sprite(logo_img);
+logo_sprite.SetPosition(Math.Int(sw / 2 - lw / 2), Math.Int(sh / 2 - lh / 2), 10);

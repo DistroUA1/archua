@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+set -e
+
+read -rp "Enter new username: " USER_RAW
+USERNAME="$(echo "$USER_RAW" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')"
+
+if [[ -z "$USERNAME" ]]; then
+    echo "Username cannot be empty."
+    exit 1
+fi
+
+read -rsp "Password for $USERNAME (also used for sudo/root): " PASS1
+echo
+read -rsp "Confirm password: " PASS2
+echo
+
+if [[ "$PASS1" != "$PASS2" ]]; then
+    echo "Passwords do not match."
+    exit 1
+fi
+
+if id "$USERNAME" &>/dev/null; then
+    usermod -aG wheel "$USERNAME"
+else
+    useradd -m -G wheel -s /bin/bash "$USERNAME"
+fi
+
+echo "$USERNAME:$PASS1" | chpasswd
+echo "root:$PASS1" | chpasswd
+sed -i 's/^# %wheel ALL=(ALL:ALL) ALL/%wheel ALL=(ALL:ALL) ALL/' /etc/sudoers
+
+echo "User '$USERNAME' configured with sudo and root password."

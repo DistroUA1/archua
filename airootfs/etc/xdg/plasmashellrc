@@ -1,0 +1,5 @@
+[PlasmaViews][Panel 1]
+floating=1
+
+[Defaults]
+defaultPanel=org.archua.desktop.defaultPanel

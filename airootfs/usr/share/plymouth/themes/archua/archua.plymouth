@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=ArchUA
+Description=ArchUA static boot splash
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/archua
+ScriptFile=/usr/share/plymouth/themes/archua/archua.script

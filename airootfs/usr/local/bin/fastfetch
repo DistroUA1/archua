@@ -1,0 +1,8 @@
+#!/bin/bash
+if [ -n "${KITTY_WINDOW_ID:-}" ] && [ -f /usr/share/pixmaps/archua-fastfetch.png ]; then
+  exec /usr/bin/fastfetch --logo-type kitty-direct "$@"
+elif [ -f /usr/share/pixmaps/archua-fastfetch.png ] && command -v chafa >/dev/null 2>&1; then
+  exec /usr/bin/fastfetch --logo-type chafa "$@"
+else
+  exec /usr/bin/fastfetch --logo-type builtin --logo arch "$@"
+fi
