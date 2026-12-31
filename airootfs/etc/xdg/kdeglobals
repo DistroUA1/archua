@@ -1,0 +1,6 @@
+[KDE]
+AnimationDurationFactor=1
+
+[Compositing]
+AnimationSpeed=3
+OpenGLIsUnsafe=false

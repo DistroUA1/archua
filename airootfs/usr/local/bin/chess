@@ -1,0 +1,177 @@
+#!/usr/bin/env python3
+import random
+import tkinter as tk
+from tkinter import ttk, messagebox
+
+PIECES_UNI = {
+    'K': '♔', 'Q': '♕', 'R': '♖', 'B': '♗', 'N': '♘', 'P': '♙',
+    'k': '♚', 'q': '♛', 'r': '♜', 'b': '♝', 'n': '♞', 'p': '♟',
+    '.': ''
+}
+VALUES = {'P': 1, 'N': 3, 'B': 3, 'R': 5, 'Q': 9, 'K': 100}
+
+def init_board():
+    return [
+        list("rnbqkbnr"),
+        list("pppppppp"),
+        list("........"),
+        list("........"),
+        list("........"),
+        list("........"),
+        list("PPPPPPPP"),
+        list("RNBQKBNR"),
+    ]
+
+class ChessApp:
+    def __init__(self, root):
+        self.root = root
+        self.root.title("ArchUA Chess")
+        self.board = init_board()
+        self.selected = None
+        self.turn = 'white'
+        self.opponent = tk.StringVar(value="Гриша")
+
+        top = tk.Frame(root)
+        top.pack(pady=6)
+        tk.Label(top, text="Соперник:").pack(side=tk.LEFT, padx=4)
+        cb = ttk.Combobox(top, textvariable=self.opponent, values=["Гриша", "Кокос"], state="readonly", width=10)
+        cb.pack(side=tk.LEFT, padx=4)
+        tk.Button(top, text="Новая игра", command=self.reset).pack(side=tk.LEFT, padx=6)
+
+        self.status = tk.Label(root, text="Твой ход (Белые)")
+        self.status.pack(pady=2)
+
+        self.canvas = tk.Canvas(root, width=480, height=480)
+        self.canvas.pack()
+        self.canvas.bind("<Button-1>", self.on_click)
+        self.draw()
+
+    def reset(self):
+        self.board = init_board()
+        self.selected = None
+        self.turn = 'white'
+        self.status.config(text="Твой ход (Белые)")
+        self.draw()
+
+    def draw(self):
+        self.canvas.delete("all")
+        for r in range(8):
+            for c in range(8):
+                color = "#f0d9b5" if (r + c) % 2 == 0 else "#b58863"
+                if self.selected == (r, c):
+                    color = "#829769"
+                self.canvas.create_rectangle(c*60, r*60, (c+1)*60, (r+1)*60, fill=color, outline="")
+                p = self.board[r][c]
+                if p != '.':
+                    self.canvas.create_text(c*60+30, r*60+30, text=PIECES_UNI[p], font=("DejaVu Sans", 34))
+
+    def is_white(self, p): return p.isupper()
+    def is_black(self, p): return p.islower()
+
+    def get_moves(self, r, c):
+        p = self.board[r][c]
+        if p == '.': return []
+        moves = []
+        white = p.isupper()
+        pt = p.upper()
+        def ok(nr, nc):
+            if 0 <= nr < 8 and 0 <= nc < 8:
+                t = self.board[nr][nc]
+                return t == '.' or (t.isupper() != white)
+            return False
+
+        if pt == 'P':
+            dr = -1 if white else 1
+            if 0 <= r+dr < 8 and self.board[r+dr][c] == '.':
+                moves.append((r+dr, c))
+                start = 6 if white else 1
+                if r == start and self.board[r+2*dr][c] == '.':
+                    moves.append((r+2*dr, c))
+            for dc in (-1, 1):
+                if 0 <= r+dr < 8 and 0 <= c+dc < 8:
+                    t = self.board[r+dr][c+dc]
+                    if t != '.' and t.isupper() != white:
+                        moves.append((r+dr, c+dc))
+        elif pt == 'N':
+            for dr, dc in [(-2,-1),(-2,1),(-1,-2),(-1,2),(1,-2),(1,2),(2,-1),(2,1)]:
+                if ok(r+dr, c+dc): moves.append((r+dr, c+dc))
+        elif pt == 'K':
+            for dr in (-1,0,1):
+                for dc in (-1,0,1):
+                    if (dr or dc) and ok(r+dr, c+dc): moves.append((r+dr, c+dc))
+        else:
+            dirs = []
+            if pt in ('R', 'Q'): dirs += [(-1,0),(1,0),(0,-1),(0,1)]
+            if pt in ('B', 'Q'): dirs += [(-1,-1),(-1,1),(1,-1),(1,1)]
+            for dr, dc in dirs:
+                nr, nc = r+dr, c+dc
+                while 0 <= nr < 8 and 0 <= nc < 8:
+                    t = self.board[nr][nc]
+                    if t == '.':
+                        moves.append((nr, nc))
+                    else:
+                        if t.isupper() != white: moves.append((nr, nc))
+                        break
+                    nr += dr; nc += dc
+        return moves
+
+    def make_move(self, sr, sc, dr, dc):
+        captured = self.board[dr][dc]
+        self.board[dr][dc] = self.board[sr][sc]
+        self.board[sr][sc] = '.'
+        if self.board[dr][dc] == 'P' and dr == 0: self.board[dr][dc] = 'Q'
+        if self.board[dr][dc] == 'p' and dr == 7: self.board[dr][dc] = 'q'
+        self.draw()
+        if captured == 'k':
+            messagebox.showinfo("Победа", f"Ты обыграл {self.opponent.get()}!")
+            self.reset(); return True
+        if captured == 'K':
+            messagebox.showinfo("Поражение", f"Победил {self.opponent.get()}!")
+            self.reset(); return True
+        return False
+
+    def ai_move(self):
+        all_moves = []
+        for r in range(8):
+            for c in range(8):
+                if self.is_black(self.board[r][c]):
+                    for nr, nc in self.get_moves(r, c):
+                        target = self.board[nr][nc]
+                        score = VALUES.get(target.upper(), 0)
+                        all_moves.append((score, r, c, nr, nc))
+        if not all_moves:
+            messagebox.showinfo("Победа", f"У {self.opponent.get()} нет ходов!")
+            self.reset(); return
+        if self.opponent.get() == "Кокос":
+            best = max(m[0] for m in all_moves)
+            choice = random.choice([m for m in all_moves if m[0] == best])
+        else:
+            choice = random.choice(all_moves)
+        _, sr, sc, dr, dc = choice
+        if not self.make_move(sr, sc, dr, dc):
+            self.turn = 'white'
+            self.status.config(text="Твой ход (Белые)")
+
+    def on_click(self, event):
+        if self.turn != 'white': return
+        c, r = event.x // 60, event.y // 60
+        if not (0 <= r < 8 and 0 <= c < 8): return
+        if self.selected:
+            sr, sc = self.selected
+            if (r, c) in self.get_moves(sr, sc):
+                self.selected = None
+                if not self.make_move(sr, sc, r, c):
+                    self.turn = 'black'
+                    self.status.config(text=f"Думает {self.opponent.get()}...")
+                    self.root.after(250, self.ai_move)
+                return
+        if self.is_white(self.board[r][c]):
+            self.selected = (r, c)
+        else:
+            self.selected = None
+        self.draw()
+
+if __name__ == "__main__":
+    root = tk.Tk()
+    ChessApp(root)
+    root.mainloop()

@@ -1,0 +1,7 @@
+{
+    "KPlugin": {
+        "Id": "org.archua.desktop.defaultPanel",
+        "Name": "ArchUA Default Panel",
+        "Description": "Default bottom floating panel for ArchUA"
+    }
+}

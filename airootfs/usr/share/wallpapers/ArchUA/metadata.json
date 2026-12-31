@@ -1,0 +1,10 @@
+{
+    "KPlugin": {
+        "Authors": [
+            { "Name": "ee" }
+        ],
+        "Id": "ArchUA",
+        "License": "All Rights Reserved",
+        "Name": "ArchUA"
+    }
+}

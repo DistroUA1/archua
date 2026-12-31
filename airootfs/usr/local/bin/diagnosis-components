@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+set -euo pipefail
+DRY_RUN=0
+OUT_JSON="/tmp/archua-hw.json"
+for arg in "$@"; do
+  case "$arg" in
+    --dry-run) DRY_RUN=1 ;;
+    --out=*) OUT_JSON="${arg#--out=}" ;;
+  esac
+done
+
+CPU_VENDOR="$(awk -F: '/vendor_id/{gsub(/^[ \t]+/,"",$2); print $2; exit}' /proc/cpuinfo 2>/dev/null || true)"
+VIRT="$(systemd-detect-virt 2>/dev/null || true)"; VIRT="${VIRT:-none}"
+PCI_INFO="$(lspci -nnk 2>/dev/null || true)"
+USB_INFO="$(lsusb 2>/dev/null || true)"
+
+PKGS=()
+DRIVERS=()
+
+case "$CPU_VENDOR" in
+  GenuineIntel) PKGS+=(intel-ucode); DRIVERS+=(intel_rapl) ;;
+  AuthenticAMD) PKGS+=(amd-ucode); DRIVERS+=(amd_freq) ;;
+esac
+
+if echo "$PCI_INFO" | grep -qiE 'VGA|3D|Display'; then
+  if echo "$PCI_INFO" | grep -qiE 'AMD|ATI|Radeon'; then
+    if echo "$PCI_INFO" | grep -qE '1002:67df|1002:67ff|1002:73|1002:74|1002:163|1002:164|amdgpu'; then
+      PKGS+=(mesa vulkan-radeon lib32-mesa lib32-vulkan-radeon xf86-video-amdgpu)
+      DRIVERS+=(amdgpu)
+    else
+      PKGS+=(mesa vulkan-radeon lib32-mesa lib32-vulkan-radeon xf86-video-ati)
+      DRIVERS+=(radeon)
+    fi
+  fi
+  if echo "$PCI_INFO" | grep -qi 'NVIDIA'; then
+    PKGS+=(nvidia-open nvidia-utils lib32-nvidia-utils)
+    DRIVERS+=(nvidia)
+  fi
+  if echo "$PCI_INFO" | grep -qiE 'Intel.*(Graphics|UHD|Iris|Arc)'; then
+    PKGS+=(mesa vulkan-intel intel-media-driver lib32-mesa lib32-vulkan-intel)
+    DRIVERS+=(i915)
+  fi
+fi
+
+if echo "$PCI_INFO$USB_INFO" | grep -qiE 'iwlwifi|Intel.*Wireless'; then
+  DRIVERS+=(iwlwifi)
+fi
+if echo "$PCI_INFO" | grep -qiE 'Realtek.*(RTL8852|RTL8851|RTL8922|8852be|8852ce)'; then
+  PKGS+=(rtw89-dkms-git)
+  DRIVERS+=(rtw89_pci)
+fi
+if [ "$VIRT" != "none" ] && [ "$VIRT" != "oracle" ]; then
+  PKGS+=(qemu-guest-agent)
+fi
+
+UNIQ_PKGS=($(printf '%s\n' "${PKGS[@]:-}" | awk 'NF && !seen[$0]++'))
+UNIQ_DRV=($(printf '%s\n' "${DRIVERS[@]:-}" | awk 'NF && !seen[$0]++'))
+
+python3 - "$OUT_JSON" "$CPU_VENDOR" "$VIRT" "${UNIQ_PKGS[*]:-}" "${UNIQ_DRV[*]:-}" <<'PY'
+import json, sys
+out, cpu, virt, pkgs, drvs = sys.argv[1:]
+data = {
+    "cpu_vendor": cpu,
+    "virt": virt,
+    "recommended_packages": pkgs.split(),
+    "detected_drivers": drvs.split(),
+}
+with open(out, "w") as f:
+    json.dump(data, f, indent=2)
+print(json.dumps(data, indent=2))
+PY
+
+if [ "$DRY_RUN" -eq 0 ] && [ "${#UNIQ_PKGS[@]}" -gt 0 ]; then
+  echo "EXTRA_PKGS=(${UNIQ_PKGS[*]})"
+fi

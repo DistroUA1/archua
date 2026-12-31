@@ -1,0 +1,10 @@
+[Unit]
+Description=Add Flathub remote (background, retries until the network is up)
+
+[Service]
+Type=simple
+Nice=19
+ExecStart=/usr/bin/sh -c 'for i in $(seq 1 30); do /usr/bin/flatpak remote-add --system --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo && exit 0; sleep 20; done; exit 1'
+
+[Install]
+WantedBy=multi-user.target

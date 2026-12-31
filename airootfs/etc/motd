@@ -1,0 +1,11 @@
+To install ArchUA, run:
+##  archua-install             (KDE Plasma)
+##  archua-install GNOME       (GNOME)
+##  archua-install hyprland   (Hyprland)
+
+For Wi-Fi, authenticate to the wireless network using the iwctl utility.
+For mobile broadband (WWAN) modems, connect with the mmcli utility.
+Ethernet, WLAN and WWAN interfaces using DHCP should work automatically.
+
+After connecting to the internet, the installation guide can be accessed
+via the convenience script Installation_guide.

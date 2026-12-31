@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# ARCHUA_DE_SAVE
+_archua_a="$(printf '%s' "${1:-}" | tr '[:upper:]' '[:lower:]')"
+case "$_archua_a" in
+  hyprland|hyperland|hypr) ARCHUA_DE="hyprland"; ARCHUA_DM="sddm" ;;
+  gnome) ARCHUA_DE="gnome"; ARCHUA_DM="gdm" ;;
+  kde|plasma) ARCHUA_DE="kde"; ARCHUA_DM="sddm" ;;
+  *) ARCHUA_DE=""; ARCHUA_DM="" ;;
+esac
+if [ -n "$ARCHUA_DE" ]; then
+  export ARCHUA_DE ARCHUA_DM
+  printf 'ARCHUA_DE=%s\nARCHUA_DM=%s\n' "$ARCHUA_DE" "$ARCHUA_DM" > /run/archua-de
+fi
+set -euo pipefail
+
+DE="$(echo "${1:-}" | tr '[:upper:]' '[:lower:]')"
+
+case "$DE" in
+  gnome)
+    export ARCHUA_DE="gnome" ARCHUA_DM="gdm"
+    export ARCHUA_PKGS="gnome gdm gnome-tweaks xdg-desktop-portal-gnome"
+    ;;
+  hyprland|hyperland|hypr)
+    export ARCHUA_DE="hyprland" ARCHUA_DM="sddm"
+    export ARCHUA_PKGS="hyprland sddm waybar wofi kitty dunst swww grim slurp wl-clipboard xdg-desktop-portal-hyprland qt5-wayland qt6-wayland"
+    ;;
+  kde|plasma)
+    export ARCHUA_DE="kde" ARCHUA_DM="sddm"
+    export ARCHUA_PKGS="plasma-desktop sddm sddm-kcm konsole dolphin kate ark spectacle kde-gtk-config breeze breeze-gtk plasma-pa plasma-nm kscreen"
+    ;;
+  *)
+    echo "Usage: archua-install [GNOME|hyprland|KDE]"
+    exit 1
+    ;;
+esac
+
+exec /usr/local/bin/archua-install.bin

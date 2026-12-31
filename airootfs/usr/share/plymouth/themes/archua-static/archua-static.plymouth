@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=ArchUA Static
+Description=Static ArchUA splash image
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/archua-static
+ScriptFile=/usr/share/plymouth/themes/archua-static/archua-static.script
